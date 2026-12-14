@@ -1,0 +1,22 @@
+# Added by code-review-graph
+.code-review-graph/
+
+# Gradle / Android
+.gradle/
+build/
+/local.properties
+/captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Personal Claude Code settings
+.claude/settings.local.json
+
+# IDE
+.idea/
+*.iml
+.kotlin/
