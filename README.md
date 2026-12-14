@@ -1,4 +1,4 @@
-# Pay Your Bills
+# Know Your Bills
 
 A fast, offline personal budgeting app for Android. Logging a spend takes two taps: type the amount, tap a category.
 

@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.PayYourBills" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.KnowYourBills" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/splash_bg</item>
     </style>
     <color name="splash_bg">#101412</color>

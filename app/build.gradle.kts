@@ -5,13 +5,13 @@ plugins {
 }
 
 android {
-    namespace = "com.payyourbills.app"
+    namespace = "com.knowyourbills.app"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "com.payyourbills.app"
+        applicationId = "com.knowyourbills.app"
         minSdk = 26
         targetSdk = 37
         versionCode = 1
