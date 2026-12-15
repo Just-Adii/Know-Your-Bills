@@ -1,8 +1,13 @@
 package com.knowyourbills.app.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.knowyourbills.app.domain.PersonFlow
+
+/** Whether entries in a category are money going out (a spend) or coming in (extra money). */
+enum class CategoryKind { EXPENSE, INCOME }
 
 @Entity(tableName = "categories")
 data class Category(
@@ -16,7 +21,17 @@ data class Category(
     val sortOrder: Int = 0,
     /** Deleted categories are archived so past history keeps its labels. */
     val archived: Boolean = false,
-)
+    /** Added in database version 2. Existing categories become EXPENSE. */
+    @ColumnInfo(defaultValue = "EXPENSE")
+    val kind: CategoryKind = CategoryKind.EXPENSE,
+    /**
+     * Added in database version 3. Set (e.g. LENT) when entries here are money between you and a
+     * person: logging one asks "who?" and updates their balance on the People tab. Null = normal.
+     */
+    val personFlow: PersonFlow? = null,
+) {
+    val isIncome: Boolean get() = kind == CategoryKind.INCOME
+}
 
 @Entity(
     tableName = "transactions",
@@ -26,6 +41,7 @@ data class Category(
         // One auto-cut per rule per month. Manual entries have recurringId = NULL, which SQLite
         // never treats as a duplicate.
         Index(value = ["recurringId", "yearMonth"], unique = true),
+        Index("personId"),
     ],
 )
 data class Txn(
@@ -40,6 +56,17 @@ data class Txn(
     val recurringId: Long? = null,
     /** An auto-cut you didn't actually pay this month: kept (so it isn't re-created) but not counted. */
     val skipped: Boolean = false,
+    /** Added in database version 3. Who this entry was with, for categories that have a [Category.personFlow]. */
+    val personId: Long? = null,
+)
+
+/** Someone you lend to or borrow from. Their balance is worked out from their entries, never stored. */
+@Entity(tableName = "people", indices = [Index(value = ["name"], unique = true)])
+data class Person(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** NOCASE: "rahul" and "Rahul" are the same person. */
+    @ColumnInfo(collate = ColumnInfo.NOCASE)
+    val name: String,
 )
 
 @Entity(tableName = "recurring")
@@ -60,5 +87,3 @@ data class MonthIncome(
     @PrimaryKey val yearMonth: String,
     val incomePaise: Long,
 )
-
-data class CategoryUsage(val categoryId: Long, val uses: Int)
