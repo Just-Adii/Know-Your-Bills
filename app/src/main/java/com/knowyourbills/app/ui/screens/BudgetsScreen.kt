@@ -12,6 +12,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.knowyourbills.app.data.Category
 import com.knowyourbills.app.domain.Money
@@ -19,20 +20,23 @@ import com.knowyourbills.app.ui.AmountDialog
 import com.knowyourbills.app.ui.AppViewModel
 import com.knowyourbills.app.ui.AutoCutStatus
 import com.knowyourbills.app.ui.CategoryStat
+import com.knowyourbills.app.ui.DebtCard
 import com.knowyourbills.app.ui.EmojiBadge
+import com.knowyourbills.app.ui.PreviewData
 import com.knowyourbills.app.ui.SectionTitle
 import com.knowyourbills.app.ui.UiState
+import com.knowyourbills.app.ui.theme.KnowTheme
 import com.knowyourbills.app.ui.theme.budgetColor
 import java.time.format.DateTimeFormatter
 
 private val dayMonth = DateTimeFormatter.ofPattern("d MMM")
 
 @Composable
-fun BudgetsScreen(state: UiState, vm: AppViewModel) {
+fun BudgetsScreen(state: UiState, vm: AppViewModel, onOpenPeople: () -> Unit = {}) {
     var editing by remember { mutableStateOf<Category?>(null) }
     // Categories with a limit first; the rest keep their own order.
     val ordered = remember(state.activeCategories) {
-        state.activeCategories.sortedBy { it.monthlyLimitPaise == null }
+        state.expenseCategories.sortedBy { it.monthlyLimitPaise == null }
     }
 
     LazyColumn(
@@ -40,6 +44,8 @@ fun BudgetsScreen(state: UiState, vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { Overview(state) }
+        // Borrowed money sits outside the allowance math above, in its own card.
+        if (state.debts.isNotEmpty()) item { DebtCard(state.debts, onClick = onOpenPeople) }
 
         if (state.autoCuts.isNotEmpty()) {
             item { SectionTitle("Auto-cuts this month", "Skip or change one from History") }
@@ -74,7 +80,8 @@ private fun Overview(state: UiState) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            OverviewLine("Income", state.incomePaise)
+            OverviewLine("Monthly income", state.incomePaise)
+            if (state.extraIncomePaise > 0) OverviewLine("Extra money in", state.extraIncomePaise)
             OverviewLine("Spent so far", -state.spentPaise)
             if (state.committedPaise > 0) OverviewLine("Auto-cuts still to come", -state.committedPaise)
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
@@ -176,6 +183,21 @@ private fun AutoCutRow(status: AutoCutStatus, state: UiState) {
                 textDecoration = if (txn?.skipped == true) TextDecoration.LineThrough else null,
                 color = if (txn?.skipped == true) Color.Gray else Color.Unspecified,
             )
+        }
+    }
+}
+
+// Preview: open this file and click "Split" to see it.
+@Preview(name = "Budget cards", showBackground = true, widthDp = 400)
+@Composable
+private fun BudgetCardsPreview() {
+    val s = PreviewData.state
+    KnowTheme {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Overview(s)
+            DebtCard(s.debts) {}
+            // Food (70% used), Social (over limit), Travel (no limit)
+            s.expenseCategories.take(3).forEach { c -> BudgetCard(s.stats.getValue(c.id)) {} }
         }
     }
 }

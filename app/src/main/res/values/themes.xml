@@ -1,7 +1,8 @@
 <resources>
-    <style name="Theme.KnowYourBills" parent="android:Theme.Material.Light.NoActionBar">
+    <!-- Always dark, so the splash screen matches the app instead of flashing light. -->
+    <style name="Theme.KnowYourBills" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/splash_bg</item>
     </style>
-    <color name="splash_bg">#F6F5F1</color>
+    <color name="splash_bg">#101412</color>
     <color name="icon_bg">#14804F</color>
 </resources>

@@ -23,6 +23,7 @@ import com.knowyourbills.app.ui.CategoryPicker
 import com.knowyourbills.app.ui.EmojiBadge
 import com.knowyourbills.app.ui.EmptyState
 import com.knowyourbills.app.ui.MoneyField
+import com.knowyourbills.app.ui.PersonChooser
 import com.knowyourbills.app.ui.UiState
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -55,13 +56,15 @@ fun HistoryScreen(state: UiState, vm: AppViewModel, snackbar: SnackbarHostState)
         item {
             Text("$monthName ${state.month.year}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(
-                "${state.txns.size} entries · tap one to edit, skip or delete",
+                "${state.txns.size} ${if (state.txns.size == 1) "entry" else "entries"} · tap one to edit, skip or delete",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         groups.forEach { (date, list) ->
-            item(key = "d$date") { DayHeader(date, list.filter { !it.skipped }.sumOf { it.amountPaise }) }
+            val spentThatDay = list.filter { !it.skipped && state.categoryById[it.categoryId]?.isIncome != true }
+                .sumOf { it.amountPaise }
+            item(key = "d$date") { DayHeader(date, spentThatDay) }
             items(list, key = { it.id }) { t -> TxnRow(t, state, zone) { selected = t } }
         }
     }
@@ -71,8 +74,8 @@ fun HistoryScreen(state: UiState, vm: AppViewModel, snackbar: SnackbarHostState)
             txn = txn,
             state = state,
             onDismiss = { selected = null },
-            onSave = { updated, alsoRule ->
-                vm.updateTxn(updated, alsoRule)
+            onSave = { updated, alsoRule, personName ->
+                vm.updateTxn(updated, alsoRule, personName)
                 selected = null
             },
             onSkip = { skip ->
@@ -120,6 +123,7 @@ private fun TxnRow(txn: Txn, state: UiState, zone: ZoneId, onClick: () -> Unit) 
     val time = Instant.ofEpochMilli(txn.timestamp).atZone(zone).format(timeFormat)
     val subtitle = buildString {
         if (txn.recurringId != null) append(if (txn.skipped) "⏭ skipped · " else "🔁 auto-cut · ")
+        txn.personId?.let { state.personById[it] }?.let { append("👤 ${it.name} · ") }
         append(txn.note ?: time)
     }
     Row(
@@ -142,10 +146,12 @@ private fun TxnRow(txn: Txn, state: UiState, zone: ZoneId, onClick: () -> Unit) 
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        val moneyIn = category?.isIncome == true
         Text(
-            "−${Money.format(txn.amountPaise)}",
+            (if (moneyIn) "+" else "−") + Money.format(txn.amountPaise),
             style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Medium,
+            color = if (moneyIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             textDecoration = if (txn.skipped) TextDecoration.LineThrough else null,
         )
     }
@@ -156,7 +162,7 @@ private fun TxnDialog(
     txn: Txn,
     state: UiState,
     onDismiss: () -> Unit,
-    onSave: (Txn, Boolean) -> Unit,
+    onSave: (Txn, alsoRule: Boolean, personName: String?) -> Unit,
     onSkip: (Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -164,14 +170,17 @@ private fun TxnDialog(
     var note by remember { mutableStateOf(txn.note.orEmpty()) }
     var categoryId by remember { mutableLongStateOf(txn.categoryId) }
     var alsoRule by remember { mutableStateOf(false) }
+    var personName by remember { mutableStateOf(txn.personId?.let { state.personById[it]?.name }.orEmpty()) }
+    // Only categories like Lent / Got back ask for a person.
+    val flow = state.categoryById[categoryId]?.personFlow
     val isAutoCut = txn.recurringId != null
     val ruleStillExists = state.rules.any { it.id == txn.recurringId }
     val parsed = Money.parse(amount)
-    // Keep the entry's own category selectable even if it was since deleted.
-    val pickable = remember(state.activeCategories, txn.categoryId) {
-        val own = state.categoryById[txn.categoryId]
-        if (own != null && own !in state.activeCategories) state.activeCategories + own else state.activeCategories
-    }
+    // Keep the entry's own category selectable even if it was since deleted. Both kinds are
+    // offered, so an entry logged under the wrong side (Spent vs Got money) can be moved over.
+    val own = state.categoryById[txn.categoryId]
+    val spendChoices = state.expenseCategories.let { if (own != null && !own.isIncome && own !in it) it + own else it }
+    val inChoices = state.incomeSources.let { if (own != null && own.isIncome && own !in it) it + own else it }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -197,8 +206,14 @@ private fun TxnDialog(
                     keyboardOptions = KeyboardOptions.Default,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text("Category", style = MaterialTheme.typography.labelLarge)
-                CategoryPicker(pickable, categoryId) { categoryId = it }
+                Text("− Spent", style = MaterialTheme.typography.labelLarge)
+                CategoryPicker(spendChoices, categoryId) { categoryId = it }
+                Text("+ Got money", style = MaterialTheme.typography.labelLarge)
+                CategoryPicker(inChoices, categoryId) { categoryId = it }
+                if (flow != null) {
+                    Text("Who with?", style = MaterialTheme.typography.labelLarge)
+                    PersonChooser(personName, { personName = it }, state.peopleFor(flow))
+                }
                 if (isAutoCut && ruleStillExists) {
                     Row(
                         Modifier.fillMaxWidth().clickable { alsoRule = !alsoRule },
@@ -217,6 +232,8 @@ private fun TxnDialog(
                     onSave(
                         txn.copy(amountPaise = parsed ?: txn.amountPaise, note = note.trim().ifEmpty { null }, categoryId = categoryId),
                         alsoRule,
+                        // Moved to a normal category like Food? Then it's no longer about anyone.
+                        personName.takeIf { flow != null },
                     )
                 },
             ) { Text("Save") }

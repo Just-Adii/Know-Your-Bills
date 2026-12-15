@@ -1,6 +1,5 @@
 package com.knowyourbills.app.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -12,7 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF14804F),
+    primary = Color(0xFF4804F1),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFCDEFDC),
     onPrimaryContainer = Color(0xFF00391F),
@@ -82,10 +81,11 @@ fun budgetColor(usedFraction: Float): Color = when {
     else -> MaterialTheme.colorScheme.primary
 }
 
+/** The app is dark by design. Pass darkTheme = false to see the light palette (e.g. in a preview). */
 @Composable
-fun KnowTheme(content: @Composable () -> Unit) {
+fun KnowTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
+        colorScheme = if (darkTheme) DarkColors else LightColors,
         shapes = AppShapes,
         content = content,
     )

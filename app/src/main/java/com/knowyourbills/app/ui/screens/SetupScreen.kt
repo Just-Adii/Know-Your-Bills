@@ -13,8 +13,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.knowyourbills.app.data.Category
+import com.knowyourbills.app.data.CategoryKind
 import com.knowyourbills.app.data.RecurringRule
 import com.knowyourbills.app.domain.Money
+import com.knowyourbills.app.domain.PersonFlow
 import com.knowyourbills.app.domain.RecurringSchedule
 import com.knowyourbills.app.ui.AmountDialog
 import com.knowyourbills.app.ui.AppViewModel
@@ -28,13 +30,13 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 private val emojiSuggestions = listOf(
-    "🍔", "☕", "🍕", "🎉", "🍻", "🚕", "⛽", "🛍️", "🧾", "🏠", "📱", "📈",
+    "🍔", "☕", "🍕", "🎉", "🍻", "🚕", "⛽", "🛍️", "📺", "🧾", "🏠", "📱", "📈", "✏️",
     "🤝", "💳", "💊", "🎮", "🎬", "📚", "✈️", "🎁", "💪", "🐶", "👕", "✨",
 )
 
 private sealed interface Editing {
     data object Income : Editing
-    data class CategoryEdit(val category: Category?) : Editing
+    data class CategoryEdit(val category: Category?, val kind: CategoryKind) : Editing
     data class RuleEdit(val rule: RecurringRule?) : Editing
 }
 
@@ -50,7 +52,7 @@ fun SetupScreen(state: UiState, vm: AppViewModel) {
         item {
             SettingRow(
                 leading = { EmojiBadge("💰", 5) },
-                title = "Income this month",
+                title = "Monthly income",
                 subtitle = if (state.incomePaise > 0) Money.format(state.incomePaise) + " · carries over each month" else "Not set yet",
                 onClick = { editing = Editing.Income },
             )
@@ -74,19 +76,37 @@ fun SetupScreen(state: UiState, vm: AppViewModel) {
             }
         }
 
-        item { SectionTitle("Categories", "Tap one to rename it, change its emoji or set a limit") }
-        items(state.activeCategories, key = { "c${it.id}" }) { c ->
+        item { SectionTitle("Spending categories", "Tap one to rename it, change its emoji or set a limit") }
+        items(state.expenseCategories, key = { "c${it.id}" }) { c ->
             SettingRow(
                 leading = { EmojiBadge(c.emoji, c.colorIndex) },
                 title = c.name,
-                subtitle = c.monthlyLimitPaise?.let { "Limit ${Money.format(it)} / month" } ?: "No limit",
-                onClick = { editing = Editing.CategoryEdit(c) },
+                subtitle = (c.monthlyLimitPaise?.let { "Limit ${Money.format(it)} / month" } ?: "No limit") +
+                    (c.personFlow?.let { " · 👤 asks who" } ?: ""),
+                onClick = { editing = Editing.CategoryEdit(c, CategoryKind.EXPENSE) },
             )
         }
         item {
-            OutlinedButton(onClick = { editing = Editing.CategoryEdit(null) }, modifier = Modifier.fillMaxWidth()) {
-                Text("+ Add category")
-            }
+            OutlinedButton(
+                onClick = { editing = Editing.CategoryEdit(null, CategoryKind.EXPENSE) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("+ Add category") }
+        }
+
+        item { SectionTitle("Money-in sources", "Extra money on top of your monthly income, via \"+ Got money\"") }
+        items(state.incomeSources, key = { "i${it.id}" }) { c ->
+            SettingRow(
+                leading = { EmojiBadge(c.emoji, c.colorIndex) },
+                title = c.name,
+                subtitle = "Adds to what you have this month" + (c.personFlow?.let { " · 👤 asks who" } ?: ""),
+                onClick = { editing = Editing.CategoryEdit(c, CategoryKind.INCOME) },
+            )
+        }
+        item {
+            OutlinedButton(
+                onClick = { editing = Editing.CategoryEdit(null, CategoryKind.INCOME) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("+ Add money-in source") }
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
@@ -94,8 +114,10 @@ fun SetupScreen(state: UiState, vm: AppViewModel) {
     when (val e = editing) {
         null -> Unit
         Editing.Income -> AmountDialog(
-            title = "Income this month",
-            message = "What you have to spend this month. It carries over to next month automatically.",
+            title = "Monthly income",
+            message = "Your regular money each month (salary, pocket money). It carries over automatically.\n\n" +
+                "Got extra? A bonus, a gift, someone paying you back: use \"+ Got money\" on the Add screen. " +
+                "That adds to this amount instead of replacing it.",
             initialPaise = state.incomePaise.takeIf { it > 0 },
             onDismiss = { editing = null },
             onSave = { paise ->
@@ -105,6 +127,7 @@ fun SetupScreen(state: UiState, vm: AppViewModel) {
         )
         is Editing.CategoryEdit -> CategoryDialog(
             initial = e.category,
+            kind = e.kind,
             nextColorIndex = state.categoryById.size,
             onDismiss = { editing = null },
             onSave = {
@@ -132,6 +155,7 @@ fun SetupScreen(state: UiState, vm: AppViewModel) {
 @Composable
 private fun CategoryDialog(
     initial: Category?,
+    kind: CategoryKind,
     nextColorIndex: Int,
     onDismiss: () -> Unit,
     onSave: (Category) -> Unit,
@@ -139,11 +163,17 @@ private fun CategoryDialog(
     var emoji by remember { mutableStateOf(initial?.emoji ?: "✨") }
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var limit by remember { mutableStateOf(initial?.monthlyLimitPaise?.let(Money::toInput).orEmpty()) }
+    var flow by remember { mutableStateOf(initial?.personFlow) }
+    // A spend can be lending or paying back; money in can be getting back or borrowing.
+    val flowChoices = PersonFlow.entries.filter { it.moneyIn == (kind == CategoryKind.INCOME) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "New category" else "Edit category") },
+        title = {
+            val what = if (kind == CategoryKind.INCOME) "money-in source" else "category"
+            Text(if (initial == null) "New $what" else "Edit $what")
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -158,7 +188,7 @@ private fun CategoryDialog(
                         value = name,
                         onValueChange = { name = it.take(24) },
                         label = { Text("Name") },
-                        placeholder = { Text("e.g. Lent to Rahul") },
+                        placeholder = { Text(if (kind == CategoryKind.INCOME) "e.g. Freelance" else "e.g. Rent") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
@@ -170,19 +200,35 @@ private fun CategoryDialog(
                         }
                     }
                 }
-                MoneyField(limit, { limit = it }, "Monthly limit (optional)", placeholder = "No limit")
+                // Limits only make sense for spending.
+                if (kind == CategoryKind.EXPENSE) {
+                    MoneyField(limit, { limit = it }, "Monthly limit (optional)", placeholder = "No limit")
+                }
+                Text("Ask who it was with?", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    "Asks for a name each time you log it, and keeps a running total on the 🤝 People tab.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = flow == null, onClick = { flow = null }, label = { Text("No") })
+                    flowChoices.forEach { f ->
+                        FilterChip(selected = flow == f, onClick = { flow = f }, label = { Text("Yes: ${f.label}") })
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(
                 enabled = name.isNotBlank(),
                 onClick = {
-                    val base = initial ?: Category(name = "", emoji = "", colorIndex = nextColorIndex)
+                    val base = initial ?: Category(name = "", emoji = "", colorIndex = nextColorIndex, kind = kind)
                     onSave(
                         base.copy(
                             name = name.trim(),
                             emoji = emoji.trim().ifEmpty { "✨" },
-                            monthlyLimitPaise = Money.parse(limit),
+                            monthlyLimitPaise = if (kind == CategoryKind.EXPENSE) Money.parse(limit) else null,
+                            personFlow = flow,
                         ),
                     )
                 },
@@ -211,8 +257,8 @@ private fun RuleDialog(
     onSave: (RecurringRule) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val defaultCategory = state.activeCategories.firstOrNull { it.name.contains("SIP", ignoreCase = true) }
-        ?: state.activeCategories.firstOrNull()
+    val defaultCategory = state.expenseCategories.firstOrNull { it.name.contains("SIP", ignoreCase = true) }
+        ?: state.expenseCategories.firstOrNull()
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var amount by remember { mutableStateOf(initial?.amountPaise?.let(Money::toInput).orEmpty()) }
     var day by remember { mutableStateOf(initial?.dayOfMonth?.toString() ?: LocalDate.now().dayOfMonth.toString()) }
@@ -248,7 +294,7 @@ private fun RuleDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text("Category", style = MaterialTheme.typography.labelLarge)
-                CategoryPicker(state.activeCategories, categoryId) { categoryId = it }
+                CategoryPicker(state.expenseCategories, categoryId) { categoryId = it }
                 if (cutsNow) {
                     Text(
                         "Day $parsedDay has already come this month, so it'll be cut right away. " +

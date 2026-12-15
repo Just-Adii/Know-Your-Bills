@@ -20,6 +20,10 @@ interface CategoryDao {
     @Query("SELECT COUNT(*) FROM categories")
     suspend fun count(): Int
 
+    /** Includes archived ones, so deleting all money-in sources doesn't bring the defaults back. */
+    @Query("SELECT COUNT(*) FROM categories WHERE kind = 'INCOME'")
+    suspend fun incomeCount(): Int
+
     @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM categories")
     suspend fun maxSortOrder(): Int
 
@@ -38,11 +42,17 @@ interface TxnDao {
     @Query("SELECT * FROM transactions WHERE yearMonth = :yearMonth ORDER BY timestamp DESC, id DESC")
     fun observeMonth(yearMonth: String): Flow<List<Txn>>
 
-    @Query(
-        "SELECT categoryId, COUNT(*) AS uses FROM transactions " +
-            "WHERE timestamp >= :from AND timestamp < :to AND recurringId IS NULL GROUP BY categoryId",
-    )
-    fun observeUsage(from: Long, to: Long): Flow<List<CategoryUsage>>
+    /** Every entry ever, for the Performance report and Profile stats. */
+    @Query("SELECT * FROM transactions ORDER BY timestamp DESC, id DESC")
+    fun observeAll(): Flow<List<Txn>>
+
+    /** Every entry linked to a person, from all months: balances are all-time, not monthly. */
+    @Query("SELECT * FROM transactions WHERE personId IS NOT NULL ORDER BY timestamp DESC, id DESC")
+    fun observeWithPerson(): Flow<List<Txn>>
+
+    /** Used when two people are merged (renaming "rahul" to an existing "Rahul"). */
+    @Query("UPDATE transactions SET personId = :toId WHERE personId = :fromId")
+    suspend fun movePerson(fromId: Long, toId: Long)
 
     @Insert
     suspend fun insert(txn: Txn): Long
@@ -81,6 +91,9 @@ interface IncomeDao {
     @Query("SELECT * FROM month_income WHERE yearMonth = :yearMonth")
     fun observe(yearMonth: String): Flow<MonthIncome?>
 
+    @Query("SELECT * FROM month_income")
+    fun observeAll(): Flow<List<MonthIncome>>
+
     @Query("SELECT * FROM month_income WHERE yearMonth = :yearMonth")
     suspend fun get(yearMonth: String): MonthIncome?
 
@@ -89,4 +102,23 @@ interface IncomeDao {
 
     @Upsert
     suspend fun upsert(income: MonthIncome)
+}
+
+@Dao
+interface PersonDao {
+    @Query("SELECT * FROM people ORDER BY name")
+    fun observeAll(): Flow<List<Person>>
+
+    /** Case-insensitive, because the name column is NOCASE. */
+    @Query("SELECT * FROM people WHERE name = :name LIMIT 1")
+    suspend fun findByName(name: String): Person?
+
+    @Insert
+    suspend fun insert(person: Person): Long
+
+    @Update
+    suspend fun update(person: Person)
+
+    @Delete
+    suspend fun delete(person: Person)
 }
