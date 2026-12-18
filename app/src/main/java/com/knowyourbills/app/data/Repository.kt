@@ -115,6 +115,33 @@ class Repository(private val db: AppDatabase) {
         }
     }
 
+    /**
+     * Settles up with [personId] in one entry that brings their balance to zero.
+     * [balancePaise] > 0 (they owe you): logs "Got back", money in. < 0 (you owe them): logs
+     * "Paid back", money out. Uses your own category for it, or brings the default one back if
+     * you'd deleted it. Returns the entry (for Undo), or null when already settled.
+     */
+    suspend fun settle(personId: Long, balancePaise: Long): Txn? = db.withTransaction {
+        if (balancePaise == 0L) return@withTransaction null
+        val flow = if (balancePaise > 0) PersonFlow.GOT_BACK else PersonFlow.REPAID
+        val all = categories.all()
+        val category = all.firstOrNull { it.personFlow == flow && !it.archived }
+            ?: all.firstOrNull { it.personFlow == flow }?.also { categories.update(it.copy(archived = false)) }
+            ?: (DefaultCategories.expense + DefaultCategories.income).first { it.personFlow == flow }.let {
+                val id = categories.insert(it.copy(sortOrder = categories.maxSortOrder() + 1))
+                it.copy(id = id)
+            }
+        val txn = Txn(
+            amountPaise = kotlin.math.abs(balancePaise),
+            categoryId = category.id,
+            timestamp = System.currentTimeMillis(),
+            yearMonth = YearMonth.now().toString(),
+            note = "Settled",
+            personId = personId,
+        )
+        txn.copy(id = txns.insert(txn))
+    }
+
     // --- income ---
 
     suspend fun setIncome(month: YearMonth, paise: Long) =
@@ -143,32 +170,32 @@ class Repository(private val db: AppDatabase) {
 
 object DefaultCategories {
     val expense = listOf(
-        "🍔" to "Food",
-        "🍿" to "Snacks",
-        "🎉" to "Social",
-        "🚕" to "Travel",
-        "🛍️" to "Shopping",
-        "📺" to "Subscriptions",
-        "📈" to "SIP / Invest",
-        "🤝" to "Lent",
-        "💳" to "Paid back",
-        "💊" to "Health",
-        "✏️" to "Stationery",
-        "✨" to "Other", // keep last: the catch-all
-    ).mapIndexed { i, (emoji, name) ->
-        Category(name = name, emoji = emoji, colorIndex = i, sortOrder = i, personFlow = flowFor(name))
+        "food" to "Food",
+        "snack" to "Snacks",
+        "social" to "Social",
+        "travel" to "Travel",
+        "shopping" to "Shopping",
+        "subscription" to "Subscriptions",
+        "invest" to "SIP / Invest",
+        "lent" to "Lent",
+        "paidback" to "Paid back",
+        "health" to "Health",
+        "stationery" to "Stationery",
+        "other" to "Other", // keep last: the catch-all
+    ).mapIndexed { i, (glyph, name) ->
+        Category(name = name, emoji = glyph, colorIndex = i, sortOrder = i, personFlow = flowFor(name))
     }
 
     /** Money-in sources: extra money on top of the monthly income. Green-ish palette colours. */
     val income = listOf(
-        Triple("💼", "Extra income", 5),
-        Triple("🤝", "Got back", 4),
-        Triple("📥", "Debt", 7),
-        Triple("🎁", "Gift", 9),
-        Triple("💰", "Other income", 0),
-    ).mapIndexed { i, (emoji, name, color) ->
+        Triple("income", "Extra income", 5),
+        Triple("gotback", "Got back", 4),
+        Triple("debt", "Debt", 7),
+        Triple("gift", "Gift", 9),
+        Triple("wallet", "Other income", 0),
+    ).mapIndexed { i, (glyph, name, color) ->
         Category(
-            name = name, emoji = emoji, colorIndex = color, sortOrder = 100 + i,
+            name = name, emoji = glyph, colorIndex = color, sortOrder = 100 + i,
             kind = CategoryKind.INCOME, personFlow = flowFor(name),
         )
     }

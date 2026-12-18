@@ -11,7 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [Category::class, Txn::class, RecurringRule::class, MonthIncome::class, Person::class],
-    version = 7,
+    version = 8,
     exportSchema = true,
     autoMigrations = [
         // v2 adds categories.kind. Room compares schemas/1.json with v2 and writes the upgrade
@@ -20,6 +20,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         // v3 adds the people table, transactions.personId and categories.personFlow.
         // Room writes the table/column changes; PeopleMigration then tags the default categories.
         AutoMigration(from = 2, to = 3, spec = AppDatabase.PeopleMigration::class),
+        // v8 adds categories.nature (nullable: existing categories keep guessing from their name).
+        AutoMigration(from = 7, to = 8),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {

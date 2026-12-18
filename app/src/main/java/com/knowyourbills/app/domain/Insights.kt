@@ -40,13 +40,13 @@ data class Overspend(val categoryId: Long, val limitPaise: Long, val spentPaise:
     val overPaise: Long get() = spentPaise - limitPaise
 }
 
-/** The one-word read on a month. Shown with an emoji and a label, never colour alone. */
-enum class Verdict(val emoji: String, val title: String) {
-    GREAT("🌟", "Great month"),
-    ON_TRACK("🟢", "On track"),
-    TIGHT("🟡", "Cutting it close"),
-    OVER("🔴", "Spent more than you had"),
-    QUIET("🌱", "Nothing logged"),
+/** The one-word read on a month. Shown with a glyph and a label, never colour alone. */
+enum class Verdict(val glyph: String, val title: String) {
+    GREAT("star", "Great month"),
+    ON_TRACK("checkCircle", "On track"),
+    TIGHT("warn", "Cutting it close"),
+    OVER("alert", "Spent more than you had"),
+    QUIET("leaf", "Nothing logged"),
 }
 
 object Insights {
@@ -67,6 +67,24 @@ object Insights {
             spentPaise = spent.sumOf { it.paise },
             byCategory = spent.groupBy { it.categoryId }
                 .map { (id, list) -> id to list.sumOf { it.paise } }
+                .sortedByDescending { it.second },
+        )
+    }
+
+    /**
+     * Many months rolled into one, for the "All time" report: income, money in and spending all
+     * added up, categories merged. [MonthSummary.month] is the latest month in the set.
+     */
+    fun combine(summaries: List<MonthSummary>): MonthSummary {
+        require(summaries.isNotEmpty())
+        return MonthSummary(
+            month = summaries.maxOf { it.month },
+            incomePaise = summaries.sumOf { it.incomePaise },
+            extraInPaise = summaries.sumOf { it.extraInPaise },
+            spentPaise = summaries.sumOf { it.spentPaise },
+            byCategory = summaries.flatMap { it.byCategory }
+                .groupBy({ it.first }, { it.second })
+                .map { (id, amounts) -> id to amounts.sum() }
                 .sortedByDescending { it.second },
         )
     }

@@ -67,6 +67,27 @@ class InsightsTest {
         assertEquals(Verdict.GREAT, v(spent = 5_000, income = 10_000))
     }
 
+    @Test fun monthsBetweenCrossesTheYear() {
+        val months = Insights.monthsBetween(nov, YearMonth.of(2027, 2))
+        assertEquals(listOf(nov, dec, YearMonth.of(2027, 1), YearMonth.of(2027, 2)), months)
+    }
+
+    @Test fun allTimeAddsUpEveryMonthAcrossYears() {
+        val jan27 = YearMonth.of(2027, 1)
+        val entries = listOf(
+            Entry(nov, food, 1_000_00, EntryKind.SPENT),
+            Entry(dec, food, 2_000_00, EntryKind.SPENT),
+            Entry(jan27, travel, 500_00, EntryKind.SPENT),
+            Entry(jan27, 9, 300_00, EntryKind.MONEY_IN),
+        )
+        val incomes = mapOf(nov to 10_000_00L) // carries over to Dec and Jan
+        val all = Insights.combine(Insights.monthsBetween(nov, jan27).map { Insights.summarize(it, entries, incomes) })
+        assertEquals(jan27, all.month)
+        assertEquals(30_300_00L, all.inPaise)
+        assertEquals(3_500_00L, all.spentPaise)
+        assertEquals(listOf(food to 3_000_00L, travel to 500_00L), all.byCategory)
+    }
+
     @Test fun changeIsNullWithNothingBefore() {
         assertNull(Insights.change(0, 500))
         assertEquals(0.5f, Insights.change(1_000, 1_500)!!, 0.0001f)

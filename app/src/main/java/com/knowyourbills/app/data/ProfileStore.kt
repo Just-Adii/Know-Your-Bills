@@ -14,6 +14,15 @@ class ProfileStore(context: Context) {
     private val _name = MutableStateFlow(prefs.getString(KEY_NAME, "").orEmpty())
     val name: StateFlow<String> = _name.asStateFlow()
 
+    /** Dark mode, switched from the side drawer. Off by default: the app is designed light-first. */
+    private val _dark = MutableStateFlow(prefs.getBoolean(KEY_DARK, false))
+    val dark: StateFlow<Boolean> = _dark.asStateFlow()
+
+    fun setDark(on: Boolean) {
+        prefs.edit().putBoolean(KEY_DARK, on).apply()
+        _dark.value = on
+    }
+
     fun setName(name: String) {
         val clean = name.trim().take(40)
         prefs.edit().putString(KEY_NAME, clean).apply()
@@ -22,5 +31,6 @@ class ProfileStore(context: Context) {
 
     private companion object {
         const val KEY_NAME = "name"
+        const val KEY_DARK = "dark"
     }
 }

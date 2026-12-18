@@ -20,6 +20,10 @@ interface CategoryDao {
     @Query("SELECT COUNT(*) FROM categories")
     suspend fun count(): Int
 
+    /** Every category, archived too (settling up may need to bring "Got back" back). */
+    @Query("SELECT * FROM categories ORDER BY sortOrder, id")
+    suspend fun all(): List<Category>
+
     /** Includes archived ones, so deleting all money-in sources doesn't bring the defaults back. */
     @Query("SELECT COUNT(*) FROM categories WHERE kind = 'INCOME'")
     suspend fun incomeCount(): Int

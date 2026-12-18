@@ -11,11 +11,11 @@
         android:pathData="M36,30h36v44l-6,-4l-6,4l-6,-4l-6,4l-6,-4l-6,4z" />
     <!-- lines -->
     <path
-        android:fillColor="#14804F"
+        android:fillColor="#5B3DF5"
         android:pathData="M42,38h24v3h-24z M42,45h16v3h-16z" />
     <!-- check mark -->
     <path
-        android:strokeColor="#14804F"
+        android:strokeColor="#5B3DF5"
         android:strokeWidth="4"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"

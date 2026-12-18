@@ -62,6 +62,8 @@ data class HistoryData(
 ) {
     /** The first month with anything logged, or null for a brand-new user. */
     val firstMonth: YearMonth? get() = entries.minOfOrNull { it.month }
+    /** Months with at least one entry, for the dots in the month picker. */
+    val monthsWithEntries: Set<YearMonth> get() = entries.mapTo(HashSet()) { it.month }
 }
 
 /** What you still owe one person, all things netted out. */
@@ -173,9 +175,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryData())
 
+    /** Every entry of [month], skipped auto-cuts included (History shows those, crossed out). */
+    fun monthTxns(month: YearMonth): kotlinx.coroutines.flow.Flow<List<Txn>> = repo.monthTxns(month)
+
     private val profile = (app as BillsApplication).profile
     val profileName: StateFlow<String> = profile.name
     fun setProfileName(name: String) = profile.setName(name)
+    val darkMode: StateFlow<Boolean> = profile.dark
+    fun setDarkMode(on: Boolean) = profile.setDark(on)
 
     /** Called on every app resume (including first launch): rolls the month over and applies any due auto-cuts. */
     fun refresh() {
@@ -206,6 +213,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setIncome(paise: Long) = viewModelScope.launch { repo.setIncome(state.value.month, paise) }
+
+    /** Brings [dues] to zero with one "Settled" entry; returns it so the screen can offer Undo. */
+    suspend fun settle(dues: PersonDues): Txn? =
+        viewModelScope.async { repo.settle(dues.person.id, dues.balancePaise) }.await()
 
     fun renamePerson(person: Person, name: String) = viewModelScope.launch { repo.renamePerson(person, name) }
 

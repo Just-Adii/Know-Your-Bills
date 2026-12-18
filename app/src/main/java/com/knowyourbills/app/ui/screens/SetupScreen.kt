@@ -8,7 +8,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -16,23 +21,29 @@ import com.knowyourbills.app.data.Category
 import com.knowyourbills.app.data.CategoryKind
 import com.knowyourbills.app.data.RecurringRule
 import com.knowyourbills.app.domain.Money
+import com.knowyourbills.app.domain.Nature
 import com.knowyourbills.app.domain.PersonFlow
 import com.knowyourbills.app.domain.RecurringSchedule
 import com.knowyourbills.app.ui.AmountDialog
 import com.knowyourbills.app.ui.AppViewModel
 import com.knowyourbills.app.ui.CategoryPicker
-import com.knowyourbills.app.ui.EmojiBadge
+import com.knowyourbills.app.ui.CategoryBadge
+import com.knowyourbills.app.ui.Glyph
+import com.knowyourbills.app.ui.GlyphBadge
+import com.knowyourbills.app.ui.Glyphs
+import com.knowyourbills.app.ui.theme.categoryColor
+import com.knowyourbills.app.ui.theme.categoryInk
+import com.knowyourbills.app.ui.theme.positive
 import com.knowyourbills.app.ui.MoneyField
-import com.knowyourbills.app.ui.SectionTitle
+import com.knowyourbills.app.ui.SectionHead
+import com.knowyourbills.app.ui.SheetPage
+import com.knowyourbills.app.ui.SlidersArt
+import com.knowyourbills.app.ui.sheetItem
+import androidx.compose.foundation.lazy.LazyListScope
 import com.knowyourbills.app.ui.SettingRow
 import com.knowyourbills.app.ui.UiState
 import java.time.LocalDate
 import java.time.YearMonth
-
-private val emojiSuggestions = listOf(
-    "🍔", "☕", "🍕", "🎉", "🍻", "🚕", "⛽", "🛍️", "📺", "🧾", "🏠", "📱", "📈", "✏️",
-    "🤝", "💳", "💊", "🎮", "🎬", "📚", "✈️", "🎁", "💪", "🐶", "👕", "✨",
-)
 
 private sealed interface Editing {
     data object Income : Editing
@@ -41,28 +52,30 @@ private sealed interface Editing {
 }
 
 @Composable
-fun SetupScreen(state: UiState, vm: AppViewModel) {
+fun SetupScreen(state: UiState, vm: AppViewModel, onMenu: () -> Unit = {}) {
     var editing by remember { mutableStateOf<Editing?>(null) }
 
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    SheetPage(
+        title = "Settings",
+        subtitle = "Make the app yours: money, auto-cuts, categories.",
+        onMenu = onMenu,
+        art = { SlidersArt() },
     ) {
-        item { SectionTitle("Monthly money") }
-        item {
+        sheetItem { SectionHead("wallet", "Monthly money") }
+        spaced {
             SettingRow(
-                leading = { EmojiBadge("💰", 5) },
+                leading = { GlyphBadge("wallet", tint = MaterialTheme.colorScheme.positive) },
                 title = "Monthly income",
                 subtitle = if (state.incomePaise > 0) Money.format(state.incomePaise) + " · carries over each month" else "Not set yet",
                 onClick = { editing = Editing.Income },
             )
         }
 
-        item { SectionTitle("Auto-cuts", "SIPs, rent, subscriptions: taken out automatically on their day") }
-        items(state.rules, key = { "r${it.id}" }) { rule ->
+        sheetItem { SectionHead("repeat", "Auto-cuts", "SIPs, rent, subscriptions: taken out automatically on their day") }
+        spacedItems(state.rules, key = { "r${it.id}" }) { rule ->
             val c = state.categoryById[rule.categoryId]
             SettingRow(
-                leading = { EmojiBadge(c?.emoji ?: "🔁", c?.colorIndex ?: 0) },
+                leading = { CategoryBadge(c) },
                 title = rule.name,
                 subtitle = "${Money.format(rule.amountPaise)} · every month on day ${rule.dayOfMonth}" +
                     if (!rule.active) " · paused" else "",
@@ -70,45 +83,31 @@ fun SetupScreen(state: UiState, vm: AppViewModel) {
                 trailing = { Switch(checked = rule.active, onCheckedChange = { vm.setRuleActive(rule, it) }) },
             )
         }
-        item {
-            OutlinedButton(onClick = { editing = Editing.RuleEdit(null) }, modifier = Modifier.fillMaxWidth()) {
-                Text("+ Add auto-cut")
-            }
-        }
+        sheetItem { AddButton("Add auto-cut") { editing = Editing.RuleEdit(null) } }
 
-        item { SectionTitle("Spending categories", "Tap one to rename it, change its emoji or set a limit") }
-        items(state.expenseCategories, key = { "c${it.id}" }) { c ->
+        sheetItem { SectionHead("shopping", "Spending categories", "Tap one to rename it, change its symbol or set a limit") }
+        spacedItems(state.expenseCategories, key = { "c${it.id}" }) { c ->
             SettingRow(
-                leading = { EmojiBadge(c.emoji, c.colorIndex) },
+                leading = { CategoryBadge(c) },
                 title = c.name,
-                subtitle = (c.monthlyLimitPaise?.let { "Limit ${Money.format(it)} / month" } ?: "No limit") +
-                    (c.personFlow?.let { " · 👤 asks who" } ?: ""),
+                subtitle = "${c.effectiveNature.label} · " +
+                    (c.monthlyLimitPaise?.let { "Limit ${Money.format(it)} / month" } ?: "No limit") +
+                    (c.personFlow?.let { " · asks who" } ?: ""),
                 onClick = { editing = Editing.CategoryEdit(c, CategoryKind.EXPENSE) },
             )
         }
-        item {
-            OutlinedButton(
-                onClick = { editing = Editing.CategoryEdit(null, CategoryKind.EXPENSE) },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("+ Add category") }
-        }
+        sheetItem { AddButton("Add category") { editing = Editing.CategoryEdit(null, CategoryKind.EXPENSE) } }
 
-        item { SectionTitle("Money-in sources", "Extra money on top of your monthly income, via \"+ Got money\"") }
-        items(state.incomeSources, key = { "i${it.id}" }) { c ->
+        sheetItem { SectionHead("arrowIn", "Money-in sources", "Extra money on top of your monthly income, via \"Got money\"") }
+        spacedItems(state.incomeSources, key = { "i${it.id}" }) { c ->
             SettingRow(
-                leading = { EmojiBadge(c.emoji, c.colorIndex) },
+                leading = { CategoryBadge(c) },
                 title = c.name,
-                subtitle = "Adds to what you have this month" + (c.personFlow?.let { " · 👤 asks who" } ?: ""),
+                subtitle = "Adds to what you have this month" + (c.personFlow?.let { " · asks who" } ?: ""),
                 onClick = { editing = Editing.CategoryEdit(c, CategoryKind.INCOME) },
             )
         }
-        item {
-            OutlinedButton(
-                onClick = { editing = Editing.CategoryEdit(null, CategoryKind.INCOME) },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("+ Add money-in source") }
-        }
-        item { Spacer(Modifier.height(24.dp)) }
+        sheetItem { AddButton("Add money-in source") { editing = Editing.CategoryEdit(null, CategoryKind.INCOME) } }
     }
 
     when (val e = editing) {
@@ -116,7 +115,7 @@ fun SetupScreen(state: UiState, vm: AppViewModel) {
         Editing.Income -> AmountDialog(
             title = "Monthly income",
             message = "Your regular money each month (salary, pocket money). It carries over automatically.\n\n" +
-                "Got extra? A bonus, a gift, someone paying you back: use \"+ Got money\" on the Add screen. " +
+                "Got extra? A bonus, a gift, someone paying you back: use \"Got money\" on the Add screen. " +
                 "That adds to this amount instead of replacing it.",
             initialPaise = state.incomePaise.takeIf { it > 0 },
             onDismiss = { editing = null },
@@ -151,6 +150,26 @@ fun SetupScreen(state: UiState, vm: AppViewModel) {
     }
 }
 
+/** One row on the sheet with a little space under it. */
+private fun LazyListScope.spaced(content: @Composable () -> Unit) =
+    sheetItem { Box(Modifier.padding(bottom = 8.dp)) { content() } }
+
+private fun <T> LazyListScope.spacedItems(list: List<T>, key: (T) -> Any, content: @Composable (T) -> Unit) =
+    list.forEach { x -> sheetItem(key = key(x)) { Box(Modifier.padding(bottom = 8.dp)) { content(x) } } }
+
+/** A dashed-feeling "add" row: violet text and a plus glyph on a soft violet card. */
+@Composable
+private fun AddButton(label: String, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = onClick, shape = MaterialTheme.shapes.medium, color = colors.primary.copy(alpha = 0.08f), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Glyph("add", tint = colors.primary, size = 18.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(label, color = colors.primary, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CategoryDialog(
@@ -160,13 +179,16 @@ private fun CategoryDialog(
     onDismiss: () -> Unit,
     onSave: (Category) -> Unit,
 ) {
-    var emoji by remember { mutableStateOf(initial?.emoji ?: "✨") }
+    var glyph by remember { mutableStateOf(initial?.let(Glyphs::forCategory) ?: "other") }
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
     var limit by remember { mutableStateOf(initial?.monthlyLimitPaise?.let(Money::toInput).orEmpty()) }
     var flow by remember { mutableStateOf(initial?.personFlow) }
+    // Null = "not chosen", shown as the guess from the name until you pick one.
+    var nature by remember { mutableStateOf(initial?.nature) }
     // A spend can be lending or paying back; money in can be getting back or borrowing.
     val flowChoices = PersonFlow.entries.filter { it.moneyIn == (kind == CategoryKind.INCOME) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val colorIndex = initial?.colorIndex ?: nextColorIndex
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -176,27 +198,32 @@ private fun CategoryDialog(
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = emoji,
-                        onValueChange = { emoji = it.take(8) },
-                        label = { Text("Emoji") },
-                        singleLine = true,
-                        modifier = Modifier.width(90.dp),
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    GlyphBadge(glyph, tint = categoryInk(colorIndex), background = categoryColor(colorIndex).copy(alpha = 0.18f), size = 52.dp)
+                    Spacer(Modifier.width(12.dp))
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it.take(24) },
                         label = { Text("Name") },
                         placeholder = { Text(if (kind == CategoryKind.INCOME) "e.g. Freelance" else "e.g. Rent") },
                         singleLine = true,
+                        shape = MaterialTheme.shapes.small,
                         modifier = Modifier.weight(1f),
                     )
                 }
-                FlowRow {
-                    emojiSuggestions.forEach { e ->
-                        TextButton(onClick = { emoji = e }, contentPadding = PaddingValues(4.dp), modifier = Modifier.size(44.dp)) {
-                            Text(e, fontSize = 20.sp)
+                Text("Symbol", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Glyphs.categoryChoices.forEach { g ->
+                        val on = g == glyph
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .clip(MaterialTheme.shapes.small)
+                                .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f))
+                                .clickable { glyph = g },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Glyph(g, tint = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, size = 21.dp)
                         }
                     }
                 }
@@ -204,9 +231,29 @@ private fun CategoryDialog(
                 if (kind == CategoryKind.EXPENSE) {
                     MoneyField(limit, { limit = it }, "Monthly limit (optional)", placeholder = "No limit")
                 }
+                // How the Performance coach weighs this spending. Lent / Paid back are always "People".
+                if (kind == CategoryKind.EXPENSE && flow == null) {
+                    val current = nature ?: Nature.guess(name, false)
+                    Text("What kind of spending is it?", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "${current.label}: ${current.blurb}" + if (nature == null) " (guessed from the name)" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Nature.choosable.forEach { n ->
+                            FilterChip(
+                                selected = current == n,
+                                onClick = { nature = n },
+                                leadingIcon = { Glyph(n.glyph, size = 16.dp) },
+                                label = { Text(n.label) },
+                            )
+                        }
+                    }
+                }
                 Text("Ask who it was with?", style = MaterialTheme.typography.labelLarge)
                 Text(
-                    "Asks for a name each time you log it, and keeps a running total on the 🤝 People tab.",
+                    "Asks for a name each time you log it, and keeps a running total on the People tab.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -226,9 +273,10 @@ private fun CategoryDialog(
                     onSave(
                         base.copy(
                             name = name.trim(),
-                            emoji = emoji.trim().ifEmpty { "✨" },
+                            emoji = glyph,
                             monthlyLimitPaise = if (kind == CategoryKind.EXPENSE) Money.parse(limit) else null,
                             personFlow = flow,
+                            nature = if (kind == CategoryKind.EXPENSE && flow == null) nature else null,
                         ),
                     )
                 },

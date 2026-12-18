@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.knowyourbills.app.domain.Nature
 import com.knowyourbills.app.domain.PersonFlow
 
 /** Whether entries in a category are money going out (a spend) or coming in (extra money). */
@@ -13,6 +14,10 @@ enum class CategoryKind { EXPENSE, INCOME }
 data class Category(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
+    /**
+     * The category's symbol: a glyph key such as "food" (see ui/Glyphs.kt). Older rows hold an
+     * emoji instead; Glyphs.forCategory maps those, so the column keeps its old name.
+     */
     val emoji: String,
     /** Index into the UI's category colour palette. */
     val colorIndex: Int,
@@ -29,8 +34,15 @@ data class Category(
      * person: logging one asks "who?" and updates their balance on the People tab. Null = normal.
      */
     val personFlow: PersonFlow? = null,
+    /**
+     * Added in database version 8. What kind of spending this is (need, keep in check, treat…),
+     * which is how the Performance coach weighs it. Null = not chosen yet: guessed from the name.
+     */
+    val nature: Nature? = null,
 ) {
     val isIncome: Boolean get() = kind == CategoryKind.INCOME
+    /** The chosen nature, or a guess from the name until one is chosen in Settings. */
+    val effectiveNature: Nature get() = nature ?: Nature.guess(name, personFlow != null)
 }
 
 @Entity(

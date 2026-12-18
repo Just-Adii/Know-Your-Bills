@@ -13,6 +13,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -23,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 /**
  * Colours for charts only. Category tiles use softer pastels, but those look too alike in a
@@ -40,10 +44,9 @@ val ChartPalette = listOf(
 )
 val ChartRest = Color(0xFF6B706D)
 
-/** The ☰ "hamburger" button that opens the side drawer. Drawn, so no icon library is needed. */
+/** The "hamburger" menu button that opens the side drawer. Drawn, so no icon library is needed. */
 @Composable
-fun MenuButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val color = MaterialTheme.colorScheme.onSurface
+fun MenuButton(onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
     IconButton(onClick = onClick, modifier = modifier.semantics { contentDescription = "Open menu" }) {
         Canvas(Modifier.size(20.dp, 14.dp)) {
             val stroke = 2.dp.toPx()
@@ -57,8 +60,8 @@ fun MenuButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /**
- * The bar at the top of every screen: ☰ on the left, the title, and optional extra on the right.
- * Same height everywhere, so the ☰ never jumps when you switch tabs.
+ * The bar at the top of every screen: the menu button on the left, the title, and optional extra on the right.
+ * Same height everywhere, so the menu button never jumps when you switch tabs.
  */
 @Composable
 fun TopBar(title: String, onMenu: () -> Unit, trailing: @Composable () -> Unit = {}) {
@@ -69,11 +72,47 @@ fun TopBar(title: String, onMenu: () -> Unit, trailing: @Composable () -> Unit =
         MenuButton(onMenu)
         Text(
             title,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 4.dp).weight(1f),
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(start = 2.dp).weight(1f),
+            maxLines = 1,
         )
         trailing()
+    }
+}
+
+/**
+ * The signature meter: a row of thin rounded ticks, filled left to right. Filled ticks fade from
+ * [from] to [to]; the rest show [track]. Easier to read at a glance than a plain bar, and it
+ * animates when the value changes.
+ */
+@Composable
+fun TickMeter(
+    fraction: Float,
+    from: Color,
+    to: Color,
+    track: Color,
+    modifier: Modifier = Modifier,
+    height: Dp = 18.dp,
+    tick: Dp = 3.dp,
+    gap: Dp = 2.6.dp,
+) {
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        fraction.coerceIn(0f, 1f), tween(600), label = "meter",
+    )
+    Canvas(modifier.fillMaxWidth().height(height)) {
+        val w = tick.toPx()
+        val g = gap.toPx()
+        val count = ((size.width + g) / (w + g)).toInt().coerceAtLeast(1)
+        // Spread leftover space evenly so the last tick ends exactly at the right edge.
+        val step = if (count > 1) (size.width - w) / (count - 1) else 0f
+        val filled = (count * shown).roundToInt()
+        val r = CornerRadius(w / 2)
+        for (i in 0 until count) {
+            val color = if (i < filled) {
+                androidx.compose.ui.graphics.lerp(from, to, if (count > 1) i / (count - 1f) else 0f)
+            } else track
+            drawRoundRect(color, Offset(i * step, 0f), Size(w, size.height), r)
+        }
     }
 }
 
@@ -134,7 +173,7 @@ fun MonthBars(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val barColor = ChartPalette[0]
+    val barColor = colors.primary
     val faded = barColor.copy(alpha = 0.38f)
     val tick = colors.onSurface
     val grid = colors.outlineVariant
@@ -160,9 +199,14 @@ fun MonthBars(
                 val h = size.height * b.spentPaise / max
                 if (h > 0f) {
                     val color = if (i == selected) barColor else faded
-                    // Rounded top, square bottom: round the whole bar, then square off its base.
-                    drawRoundRect(color, Offset(cx - barW / 2, size.height - h), Size(barW, h), CornerRadius(radius))
-                    if (h > radius) drawRect(color, Offset(cx - barW / 2, size.height - radius), Size(barW, radius))
+                    // One shape with rounded top corners and a square base, so a see-through
+                    // colour is never painted twice (which would leave a darker strip).
+                    val r = CornerRadius(minOf(radius, h))
+                    val bar = RoundRect(
+                        Rect(cx - barW / 2, size.height - h, cx + barW / 2, size.height),
+                        topLeft = r, topRight = r, bottomRight = CornerRadius.Zero, bottomLeft = CornerRadius.Zero,
+                    )
+                    drawPath(Path().apply { addRoundRect(bar) }, color)
                 }
                 if (b.inPaise > 0) {
                     val y = size.height - size.height * b.inPaise / max

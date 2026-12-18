@@ -1,7 +1,6 @@
 package com.knowyourbills.app.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -13,10 +12,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -32,33 +33,69 @@ import com.knowyourbills.app.data.Category
 import com.knowyourbills.app.domain.AmountInput
 import com.knowyourbills.app.domain.Money
 import com.knowyourbills.app.ui.theme.categoryColor
+import com.knowyourbills.app.ui.theme.isLight
 
 private val moneyPattern = Regex("""^\d{0,8}(\.\d{0,2})?$""")
 
 @Composable
 fun SectionTitle(title: String, subtitle: String? = null) {
-    Column(Modifier.padding(top = 16.dp, bottom = 4.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+    Column(Modifier.padding(top = 18.dp, bottom = 4.dp, start = 4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
         if (subtitle != null) {
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
+/**
+ * The app's soft look: a faint violet-tinted shadow under a hairline lavender border, so cards
+ * float gently instead of sitting flat. In dark mode, where shadows don't show, just the hairline.
+ */
 @Composable
-fun EmojiBadge(emoji: String, colorIndex: Int, size: Dp = 40.dp) {
-    Box(
-        Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(categoryColor(colorIndex).copy(alpha = 0.28f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(emoji, fontSize = (size.value * 0.48f).sp)
+fun Modifier.soft(shape: Shape = MaterialTheme.shapes.large, elevation: Dp = 10.dp): Modifier {
+    val c = MaterialTheme.colorScheme
+    val lifted = if (c.isLight) {
+        shadow(elevation, shape, clip = false, ambientColor = c.primary.copy(alpha = 0.10f), spotColor = c.primary.copy(alpha = 0.16f))
+    } else this
+    return lifted.border(1.dp, c.outlineVariant, shape)
+}
+
+/** A small section heading: a violet glyph and a title, like a date line above a group of cards. */
+@Composable
+fun SectionHead(glyph: String, title: String, subtitle: String? = null, modifier: Modifier = Modifier) {
+    Row(modifier.padding(start = 4.dp, top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        GlyphBadge(glyph, tint = MaterialTheme.colorScheme.primary, size = 28.dp)
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            if (subtitle != null) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
-/** A tappable card row used across Budgets and Setup. */
+/** The white card every screen is built from: rounded, flat, floating on the grey page. */
+@Composable
+fun AppCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    padding: Dp = 18.dp,
+    spacing: Dp = 10.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val color = MaterialTheme.colorScheme.surfaceContainerLowest
+    val inner: @Composable () -> Unit = {
+        Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(spacing), content = content)
+    }
+    if (onClick != null) {
+        Surface(onClick = onClick, shape = MaterialTheme.shapes.large, color = color, modifier = modifier.fillMaxWidth().soft()) { inner() }
+    } else {
+        Surface(shape = MaterialTheme.shapes.large, color = color, modifier = modifier.fillMaxWidth().soft()) { inner() }
+    }
+}
+
+/** A tappable card row used across Settings. */
 @Composable
 fun SettingRow(
     leading: @Composable () -> Unit,
@@ -71,13 +108,19 @@ fun SettingRow(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().soft(MaterialTheme.shapes.medium, 6.dp),
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             leading()
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (subtitle != null) {
                     Text(
                         subtitle,
@@ -90,6 +133,25 @@ fun SettingRow(
             }
             if (trailing != null) trailing()
         }
+    }
+}
+
+/** A small rounded label, e.g. "auto-cut" or "over". */
+@Composable
+fun Pill(text: String, color: Color, modifier: Modifier = Modifier, glyph: String? = null, filled: Boolean = false) {
+    Row(
+        modifier
+            .clip(CircleShape)
+            .background(if (filled) color else color.copy(alpha = 0.13f))
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val fg = if (filled) Color.White else color
+        if (glyph != null) {
+            Glyph(glyph, tint = fg, size = 13.dp)
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(text, style = MaterialTheme.typography.labelMedium, color = fg, maxLines = 1)
     }
 }
 
@@ -110,13 +172,14 @@ fun MoneyField(
         placeholder = placeholder?.let { { Text(it) } },
         prefix = { Text("₹") },
         singleLine = true,
+        shape = MaterialTheme.shapes.small,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = modifier.fillMaxWidth().focusRequester(focus),
     )
     if (autoFocus) LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
-/** The app's own number pad, used on the Add screen and in money dialogs. Long-press ⌫ clears. */
+/** The app's own number pad, used on the Add screen and in money dialogs. Long-press backspace clears. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Numpad(
@@ -124,7 +187,7 @@ fun Numpad(
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
     keyHeight: Dp = 52.dp,
-    keyColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    keyColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
 ) {
     val keys = listOf('1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', AmountInput.BACKSPACE)
     val haptic = LocalHapticFeedback.current
@@ -137,6 +200,7 @@ fun Numpad(
                         Modifier
                             .weight(1f)
                             .height(keyHeight)
+                            .soft(MaterialTheme.shapes.small, 3.dp)
                             .clip(MaterialTheme.shapes.small)
                             .background(keyColor)
                             .combinedClickable(
@@ -148,11 +212,11 @@ fun Numpad(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            if (isBackspace) "⌫" else key.toString(),
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
+                        if (isBackspace) {
+                            Glyph("backspace", size = 24.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            Text(key.toString(), fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
             }
@@ -175,6 +239,7 @@ fun AmountDialog(
 ) {
     var text by remember { mutableStateOf(initialPaise?.let(Money::toInput).orEmpty()) }
     val parsed = Money.parse(text)
+    val colors = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -189,23 +254,23 @@ fun AmountDialog(
                     Text(
                         "₹",
                         fontSize = 24.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = colors.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 6.dp, end = 4.dp),
                     )
                     Text(
                         text.ifEmpty { "0" },
                         fontSize = 44.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (text.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                        else MaterialTheme.colorScheme.onSurface,
+                        letterSpacing = (-1).sp,
+                        color = if (text.isEmpty()) colors.onSurfaceVariant.copy(alpha = 0.35f) else colors.onSurface,
                     )
                 }
                 Numpad(
                     onKey = { text = AmountInput.press(text, it) },
                     onClear = { text = "" },
                     keyHeight = 48.dp,
-                    // A shade lighter than the dialog itself, so the keys stand out.
-                    keyColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    // Keys a shade apart from the dialog itself, so they stand out.
+                    keyColor = if (colors.isLight) colors.surfaceContainerLowest else colors.surfaceContainerHighest,
                 )
             }
         },
@@ -236,6 +301,7 @@ fun TextDialog(title: String, initial: String, label: String, onDismiss: () -> U
                 onValueChange = { text = it.take(80) },
                 label = { Text(label) },
                 singleLine = true,
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
             LaunchedEffect(Unit) { focus.requestFocus() }
@@ -253,23 +319,30 @@ fun CategoryPicker(categories: List<Category>, selectedId: Long?, onSelect: (Lon
             FilterChip(
                 selected = c.id == selectedId,
                 onClick = { onSelect(c.id) },
-                label = { Text("${c.emoji} ${c.name}") },
+                leadingIcon = { Glyph(Glyphs.forCategory(c), size = 16.dp) },
+                label = { Text(c.name) },
             )
         }
     }
 }
 
 @Composable
-fun EmptyState(emoji: String, title: String, subtitle: String) {
+fun EmptyState(glyph: String, title: String, subtitle: String) {
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(emoji, fontSize = 48.sp)
-        Spacer(Modifier.height(12.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        GlyphBadge(glyph, tint = MaterialTheme.colorScheme.primary, size = 72.dp)
+        Spacer(Modifier.height(16.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -277,16 +350,18 @@ fun EmptyState(emoji: String, title: String, subtitle: String) {
 fun duesText(balancePaise: Long): String = when {
     balancePaise > 0 -> "owes you ${Money.format(balancePaise)}"
     balancePaise < 0 -> "you owe ${Money.format(-balancePaise)}"
-    else -> "settled ✓"
+    else -> "settled"
 }
 
-/** Warm amber-on-clay: debt gets its own colour so it never reads as your own (green) money. */
+/** Warm apricot: debt gets its own colour so it never reads as your own money. */
 @Composable
 private fun debtBrush(): Brush {
     val c = MaterialTheme.colorScheme
-    return Brush.linearGradient(
-        listOf(c.secondaryContainer, lerp(c.secondaryContainer, c.background, 0.55f)),
-    )
+    return if (c.isLight) {
+        Brush.linearGradient(listOf(Color(0xFFFFE3CC), Color(0xFFFFD2B0)))
+    } else {
+        Brush.linearGradient(listOf(Color(0xFF4A2A14), Color(0xFF3A2010)))
+    }
 }
 
 /** Initials of the people you owe, overlapping like a little stack of IOUs. */
@@ -300,7 +375,7 @@ private fun LenderStack(debts: List<Debt>, size: Dp, max: Int = 3) {
                     .size(size)
                     .clip(CircleShape)
                     .background(c.secondary)
-                    .border(2.dp, c.secondaryContainer, CircleShape),
+                    .border(2.dp, if (c.isLight) Color(0xFFFFE3CC) else c.secondaryContainer, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -313,8 +388,7 @@ private fun LenderStack(debts: List<Debt>, size: Dp, max: Int = 3) {
         }
         if (debts.size > max) {
             Box(
-                Modifier.size(size).clip(CircleShape).background(c.onSecondaryContainer.copy(alpha = 0.18f))
-                    .border(2.dp, c.secondaryContainer, CircleShape),
+                Modifier.size(size).clip(CircleShape).background(c.onSecondaryContainer.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Text("+${debts.size - max}", fontSize = (size.value * 0.36f).sp, color = c.onSecondaryContainer)
@@ -324,29 +398,22 @@ private fun LenderStack(debts: List<Debt>, size: Dp, max: Int = 3) {
 }
 
 /**
- * The narrow debt box that sits beside the money card on Add. Only shown when there is debt
- * this month, and it takes no extra height, so the numpad and tiles never move.
+ * The narrow debt box that sits beside the money card on Add. Only shown when there is debt,
+ * and it takes no extra height, so the numpad and tiles never move.
  */
 @Composable
 fun DebtTile(debts: List<Debt>, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.large,
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, c.secondary.copy(alpha = 0.35f)),
-        modifier = modifier,
-    ) {
+    Surface(onClick = onClick, shape = MaterialTheme.shapes.large, color = Color.Transparent, modifier = modifier) {
         Column(
             Modifier.background(debtBrush()).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                "DEBT",
-                style = MaterialTheme.typography.labelMedium,
-                letterSpacing = 1.5.sp,
-                color = c.secondary,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Glyph("debt", tint = c.secondary, size = 16.dp)
+                Spacer(Modifier.width(5.dp))
+                Text("DEBT", style = MaterialTheme.typography.labelMedium, letterSpacing = 1.2.sp, color = c.secondary)
+            }
             Column {
                 Text(
                     Money.format(debts.sumOf { it.paise }),
@@ -356,36 +423,27 @@ fun DebtTile(debts: List<Debt>, onClick: () -> Unit, modifier: Modifier = Modifi
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    "you owe",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = c.onSecondaryContainer.copy(alpha = 0.7f),
-                )
+                Text("you owe", style = MaterialTheme.typography.labelSmall, color = c.onSecondaryContainer.copy(alpha = 0.7f))
             }
             LenderStack(debts, size = 24.dp)
         }
     }
 }
 
-/** The wider debt card on Budgets: who lent you what this month, kept apart from your money. */
+/** The wider debt card on Budgets: who lent you what, kept apart from your money. */
 @Composable
 fun DebtCard(debts: List<Debt>, onClick: () -> Unit) {
     val c = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.large,
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, c.secondary.copy(alpha = 0.35f)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    Surface(onClick = onClick, shape = MaterialTheme.shapes.large, color = Color.Transparent, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.background(debtBrush()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                GlyphBadge("debt", tint = c.secondary, background = c.secondary.copy(alpha = 0.16f), size = 40.dp)
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("YOU OWE", style = MaterialTheme.typography.labelMedium, letterSpacing = 1.5.sp, color = c.secondary)
+                    Text("YOU OWE", style = MaterialTheme.typography.labelMedium, letterSpacing = 1.2.sp, color = c.secondary)
                     Text(
                         Money.format(debts.sumOf { it.paise }),
                         style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
                         color = c.onSecondaryContainer,
                     )
                 }
@@ -408,21 +466,19 @@ fun DebtCard(debts: List<Debt>, onClick: () -> Unit) {
     }
 }
 
-/** A round badge with the first letter of a person's name. */
+/** A round badge with the first letter of a person's name, in a colour picked from the name. */
 @Composable
 fun PersonAvatar(name: String, size: Dp = 40.dp) {
+    val color = categoryColor(Math.floorMod(name.lowercase().hashCode(), com.knowyourbills.app.ui.theme.CategoryPalette.size))
     Box(
-        Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.secondaryContainer),
+        Modifier.size(size).clip(CircleShape).background(color.copy(alpha = 0.18f)),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             name.firstOrNull()?.uppercase() ?: "?",
             fontSize = (size.value * 0.42f).sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            fontWeight = FontWeight.Bold,
+            color = color,
         )
     }
 }
@@ -447,6 +503,7 @@ fun PersonChooser(name: String, onName: (String) -> Unit, suggestions: List<Pers
             label = { Text("Name") },
             placeholder = { Text("e.g. Rahul") },
             singleLine = true,
+            shape = MaterialTheme.shapes.small,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
@@ -478,3 +535,4 @@ fun PersonChooser(name: String, onName: (String) -> Unit, suggestions: List<Pers
         keyboard?.show()
     }
 }
+
